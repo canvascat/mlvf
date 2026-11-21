@@ -22,6 +22,7 @@ import { coverExtension } from "../prepare/write-materials";
 import { loadPreparedConfig, type ConfigTrack } from "./load-config";
 import { collapseSharedSourceAudios, type ConcatAudioInput } from "./mux";
 import { UsageError, type ExportArgs } from "./parse-args";
+import { resolveProducer } from "./producer";
 import { defaultOutputPath, losslessOutputPath } from "./timing";
 
 export type ExportJob = {
@@ -217,6 +218,7 @@ function singleTrackProps(
   return {
     ...single.track,
     backgroundMotion: background ?? "slow",
+    producer: resolveProducer(),
   };
 }
 

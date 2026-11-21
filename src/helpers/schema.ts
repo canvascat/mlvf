@@ -1,6 +1,13 @@
 import type { LyricLine } from "@applemusic-like-lyrics/core";
 import { z } from "zod";
 
+export const producerSchema = z.object({
+  bilibili: z.string().optional(),
+  github: z.string().optional(),
+});
+
+export type ProducerInfo = z.infer<typeof producerSchema>;
+
 export const trackSchema = z.object({
   audioFileUrl: z.string(),
   lyricsFileUrl: z.string(),
@@ -14,6 +21,8 @@ export const trackSchema = z.object({
   lyricOffsetMs: z.number().optional(),
   lyricLines: z.array(z.any()).optional(),
   backgroundMotion: z.enum(["slow", "static", "normal"]).optional(),
+  /** 制作人账号，AMLLPlayer 画面左下角显示。不填就不显示。 */
+  producer: producerSchema.optional(),
 });
 
 export const playerCompositionSchema = trackSchema;

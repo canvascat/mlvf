@@ -8,6 +8,7 @@ import { Cover } from "./Cover";
 import { playerFontFamily } from "./font";
 import { Lyrics } from "./Lyrics";
 import { MusicInfo } from "./MusicInfo";
+import { ProducerInfo } from "./ProducerInfo";
 
 export const SongPlayer: React.FC<TrackProps> = ({
   audioFileUrl,
@@ -18,6 +19,7 @@ export const SongPlayer: React.FC<TrackProps> = ({
   lyricLines = [],
   audioOffsetInSeconds,
   backgroundMotion = "slow",
+  producer,
 }) => {
   const { fps } = useVideoConfig();
   const { isRendering } = getRemotionEnvironment();
@@ -119,8 +121,9 @@ export const SongPlayer: React.FC<TrackProps> = ({
             gap: hasLyric ? "0.5rem" : 0,
           }}
         >
-          <div
+            <div
             style={{
+              position: "relative",
               display: "flex",
               minWidth: 0,
               flexDirection: "column",
@@ -145,6 +148,7 @@ export const SongPlayer: React.FC<TrackProps> = ({
               artistName={artistName}
               albumName={albumName}
             />
+            <ProducerInfo producer={producer} />
           </div>
           {hasLyric ? (
             <div
