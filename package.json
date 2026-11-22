@@ -8,7 +8,7 @@
 		"node": ">=26 <27"
 	},
 	"dependencies": {
-		"@applemusic-like-lyrics/core": "^0.6.0",
+		"@applemusic-like-lyrics/core": "0.7.0",
 		"@applemusic-like-lyrics/lyric": "^1.1.0",
 		"@applemusic-like-lyrics/ttml": "1.0.1",
 		"@fontsource-variable/geist": "^5.3.0",
