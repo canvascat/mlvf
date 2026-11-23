@@ -91,14 +91,14 @@ test("只取过滤后首尾连续的疑似行", () => {
       line("制作协力 Production Assistant：陈震豪 Evan Chen"),
       line("走吧 走吧 别再想"),
       line("周：屋檐如悬崖"),
-      line("版权声明：未经著作权人书面许可"),
+      line("低音吉他 Bass：Chris Chaney"),
     ],
     { title: "路上", artists: "陶喆" },
   );
   assert.deepEqual(found, [
     "低音吉他 Bass：Paul Bushnell",
     "制作协力 Production Assistant：陈震豪 Evan Chen",
-    "版权声明：未经著作权人书面许可",
+    "低音吉他 Bass：Chris Chaney",
   ]);
 });
 
@@ -146,7 +146,6 @@ test("唱片版权行和夹在中间的著作权声明一起报", () => {
   assert.deepEqual(found, [
     "P - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd",
     "C - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd",
-    "未经著作权人许可不得翻录翻唱或使用",
   ]);
 });
 
@@ -157,6 +156,39 @@ test("开头对白会挡住后面的署名，正文中间的冒号行不报", ()
     line("风铃如沧海"),
   ]);
   assert.deepEqual(found, []);
+});
+
+test("确认后的唱片版权行以后直接去掉", () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), "credit-keys-")), "keys.json");
+  const added = addConfirmedCreditKeys(
+    [
+      "P - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd",
+      "C - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd",
+    ],
+    file,
+  );
+  try {
+    assert.deepEqual(added, ["P - Line", "C - Line"]);
+    const cleaned = stripLyricMetadata(
+      [
+        line("P - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd"),
+        line("C-Line：另一家唱片公司"),
+        line("未经著作权人许可不得翻录翻唱或使用"),
+        line("云层浮在山脉"),
+      ],
+      { title: "在云端", artists: "郭顶" },
+    );
+    assert.deepEqual(texts(cleaned), ["云层浮在山脉"]);
+    assert.deepEqual(
+      findSuspectedEdgeCredits([
+        line("P - Line：2016 Example"),
+        line("云层浮在山脉"),
+      ]),
+      [],
+    );
+  } finally {
+    dropConfirmedCreditKeys(added);
+  }
 });
 
 test("确认后的署名键写入规则，同样的键以后直接去掉", () => {

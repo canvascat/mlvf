@@ -132,6 +132,19 @@ test("去掉原诗与改编词署名", () => {
   assert.deepEqual(texts(cleaned), ["喜欢一个人孤独的时刻"]);
 });
 
+test("去掉开头的著作权声明", () => {
+  const cleaned = stripLyricMetadata(
+    [
+      line("在云端 - 郭顶"),
+      line("未经著作权人许可不得翻录翻唱或使用"),
+      line("（未经著作权人许可不得翻录翻唱或使用）"),
+      line("云层浮在山脉"),
+    ],
+    { title: "在云端", artists: "郭顶" },
+  );
+  assert.deepEqual(texts(cleaned), ["云层浮在山脉"]);
+});
+
 test("角色词只是前缀时保留歌词", () => {
   const cleaned = stripLyricMetadata([
     line("词汇：还没到"),

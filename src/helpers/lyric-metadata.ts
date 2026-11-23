@@ -47,7 +47,7 @@ const CREDIT_KEYWORDS = [
 const CREDIT_REGEXES = [
   /^纯音乐，请欣赏$/,
   /^此歌曲为没有填词的纯音乐，请您欣赏$/,
-  /未经(?:授权|许可)/,
+  /未经(?:著作权人|授权|许可)/,
 ] as const;
 
 const NO_COLON_SEPARATORS = new Set([
