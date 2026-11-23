@@ -116,6 +116,40 @@ test("署名名单中间认不全的行也一起报", () => {
   ]);
 });
 
+test("唱片版权行和夹在中间的著作权声明一起报", () => {
+  for (const text of [
+    "P - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd",
+    "C - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd",
+    "P-Line：2016 Example Records",
+    "C Line：2016 Example Records",
+    "未经著作权人许可不得翻录翻唱或使用",
+    "（未经著作权人许可不得翻录翻唱或使用）",
+  ]) {
+    assert.equal(isSuspectedEdgeCreditLine(text), true, text);
+  }
+  const found = findSuspectedEdgeCredits(
+    [
+      line("在云端 - 郭顶"),
+      line("词：郭顶"),
+      line("曲：郭顶"),
+      line("编曲：郭顶"),
+      line("制作人：郭顶"),
+      line("OP：北京享耳音乐文化有限公司"),
+      line("SP：北京享耳音乐文化有限公司"),
+      line("P - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd"),
+      line("C - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd"),
+      line("未经著作权人许可不得翻录翻唱或使用"),
+      line("云层浮在山脉"),
+    ],
+    { title: "在云端", artists: "郭顶" },
+  );
+  assert.deepEqual(found, [
+    "P - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd",
+    "C - Line：2016 北京享耳音乐文化有限公司Sure Recordings Culture Co., Ltd",
+    "未经著作权人许可不得翻录翻唱或使用",
+  ]);
+});
+
 test("开头对白会挡住后面的署名，正文中间的冒号行不报", () => {
   const found = findSuspectedEdgeCredits([
     line("周：屋檐如悬崖"),

@@ -7,14 +7,22 @@ import {
 } from "./lyric-metadata";
 
 const COPYRIGHT = /版权声明|著作权/;
+const PHONOGRAM_LINE = /^(?:p|c)[-‐‑‒–—―]*line$/;
 
 // 冒号左边像职务，或整行是版权声明。对白和钟点的左边不是职务。
+// P-Line / C-Line 是唱片与作品版权行，连写、空格或短横都算。
 export function isSuspectedEdgeCreditLine(text: string): boolean {
   if (COPYRIGHT.test(text)) {
     return true;
   }
   const label = creditLabel(text);
-  return Boolean(label && labelSuggestsCredit(label.key));
+  if (!label) {
+    return false;
+  }
+  if (PHONOGRAM_LINE.test(label.normalized)) {
+    return true;
+  }
+  return labelSuggestsCredit(label.key);
 }
 
 export function findSuspectedEdgeCredits(
