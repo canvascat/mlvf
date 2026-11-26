@@ -63,6 +63,7 @@ function toPreparedTrack(
     match: {
       lyricSource: result.lyric?.source,
       lyricFormat: result.lyric?.format,
+      lyricAlbum: result.lyric?.candidate.album,
       coverSource: result.cover?.source,
     },
   };

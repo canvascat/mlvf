@@ -2,16 +2,20 @@ import { decryptQrcHex } from "@applemusic-like-lyrics/lyric";
 import {
   albumNamesMatch,
   durationDeltaMs,
+  normalize,
   pickBestCandidate,
   scoreCandidate,
 } from "../match";
 import {
   decodeHtmlEntities,
   fetchJson,
-  providerSignal,
+  mergeSignals,
 } from "../http";
 import { mergeLrcTranslation, validateLyric } from "../lyric-quality";
 import type { LyricCandidate, ProviderLyric, TrackQuery } from "../types";
+
+/** 专辑多页搜索 + 拉 QRC，单次 8s 不够。 */
+const QQ_LOOKUP_TIMEOUT_MS = 25_000;
 
 type SearchSong = {
   mid?: string;
@@ -19,7 +23,21 @@ type SearchSong = {
   title?: string;
   interval?: number;
   singer?: Array<{ name?: string }>;
-  album?: { name?: string; title?: string; mid?: string; pmid?: string };
+  album?: {
+    id?: number;
+    name?: string;
+    title?: string;
+    mid?: string;
+    pmid?: string;
+  };
+};
+
+type AlbumSongListResponse = {
+  albumSonglist?: {
+    data?: {
+      songList?: Array<{ songInfo?: SearchSong }>;
+    };
+  };
 };
 
 type SearchResponse = {
@@ -182,44 +200,19 @@ function toCandidate(song: SearchSong): LyricCandidate | null {
   };
 }
 
-async function searchSongs(
+async function clientSearchSongs(
   keyword: string,
+  pageNum: number,
   signal: AbortSignal,
 ): Promise<SearchSong[]> {
-  const musicu = await fetchJson<MusicuSearchResponse>(
-    "https://u.y.qq.com/cgi-bin/musicu.fcg",
-    {
-      signal,
-      headers: { ...QQ_HEADERS, "Content-Type": "application/json" },
-      method: "POST",
-      body: JSON.stringify({
-        comm: { ct: "19", cv: "1859", uin: "0" },
-        req: {
-          method: "DoSearchForQQMusicDesktop",
-          module: "music.search.SearchCgiService",
-          param: {
-            query: keyword,
-            num_per_page: 20,
-            page_num: 1,
-            search_type: 0,
-          },
-        },
-      }),
-    },
-  );
-  const fromMusicu = musicu.req?.data?.body?.song?.list ?? [];
-  if (fromMusicu.length > 0) {
-    return fromMusicu;
-  }
-
   const params = new URLSearchParams({
     format: "json",
     new_json: "1",
     t: "0",
     aggr: "1",
     cr: "1",
-    p: "1",
-    n: "20",
+    p: String(pageNum),
+    n: "50",
     w: keyword,
   });
   const body = await fetchJson<SearchResponse>(
@@ -227,6 +220,193 @@ async function searchSongs(
     { signal, headers: QQ_HEADERS },
   );
   return body.data?.song?.list ?? [];
+}
+
+async function musicuSearchSongs(
+  keyword: string,
+  pageNum: number,
+  signal: AbortSignal,
+): Promise<SearchSong[]> {
+  try {
+    const musicu = await fetchJson<MusicuSearchResponse>(
+      "https://u.y.qq.com/cgi-bin/musicu.fcg",
+      {
+        signal,
+        headers: { ...QQ_HEADERS, "Content-Type": "application/json" },
+        method: "POST",
+        body: JSON.stringify({
+          comm: { ct: "19", cv: "1859", uin: "0" },
+          req: {
+            method: "DoSearchForQQMusicDesktop",
+            module: "music.search.SearchCgiService",
+            param: {
+              query: keyword,
+              num_per_page: 50,
+              page_num: pageNum,
+              search_type: 0,
+            },
+          },
+        }),
+      },
+    );
+    return musicu.req?.data?.body?.song?.list ?? [];
+  } catch {
+    return [];
+  }
+}
+
+async function searchSongsPage(
+  keyword: string,
+  pageNum: number,
+  signal: AbortSignal,
+): Promise<SearchSong[]> {
+  // 并行拉 musicu + client；同专辑后几首常只出现在 client 第 2 页。
+  const [fromMusicu, fromClient] = await Promise.all([
+    musicuSearchSongs(keyword, pageNum, signal),
+    clientSearchSongs(keyword, pageNum, signal).catch(() => [] as SearchSong[]),
+  ]);
+  return mergeSongs([fromMusicu, fromClient]);
+}
+
+async function searchSongs(
+  keyword: string,
+  signal: AbortSignal,
+): Promise<SearchSong[]> {
+  return searchSongsPage(keyword, 1, signal);
+}
+
+function mergeSongs(lists: readonly SearchSong[][]): SearchSong[] {
+  const byKey = new Map<string, SearchSong>();
+  for (const list of lists) {
+    for (const song of list) {
+      const key = String(song.id || song.mid || "");
+      if (!key || byKey.has(key)) {
+        continue;
+      }
+      byKey.set(key, song);
+    }
+  }
+  return [...byKey.values()];
+}
+
+function albumRefFromSong(
+  song: SearchSong,
+): { mid: string; id: number } | null {
+  const mid = song.album?.mid?.trim() || "";
+  if (!mid) {
+    return null;
+  }
+  return { mid, id: song.album?.id ?? 0 };
+}
+
+/** 从已搜到的歌里认出目标专辑 mid，拿整张曲目表。 */
+function findAlbumRef(
+  songs: readonly SearchSong[],
+  query: TrackQuery,
+): { mid: string; id: number } | null {
+  if (!query.album.trim()) {
+    return null;
+  }
+  for (const song of songs) {
+    const albumName = song.album?.name || song.album?.title;
+    if (!albumNamesMatch(albumName, query.album)) {
+      continue;
+    }
+    const ref = albumRefFromSong(song);
+    if (ref) {
+      return ref;
+    }
+  }
+  return null;
+}
+
+async function fetchAlbumSongs(
+  albumMid: string,
+  albumId: number,
+  signal: AbortSignal,
+): Promise<SearchSong[]> {
+  try {
+    const body = await fetchJson<AlbumSongListResponse>(
+      "https://u.y.qq.com/cgi-bin/musicu.fcg",
+      {
+        signal,
+        headers: { ...QQ_HEADERS, "Content-Type": "application/json" },
+        method: "POST",
+        body: JSON.stringify({
+          comm: { ct: "19", cv: "1859", uin: "0" },
+          albumSonglist: {
+            module: "music.musichallAlbum.AlbumSongList",
+            method: "GetAlbumSongList",
+            param: {
+              albumMid,
+              albumID: albumId,
+              begin: 0,
+              num: 100,
+              order: 2,
+            },
+          },
+        }),
+      },
+    );
+    return (body.albumSonglist?.data?.songList ?? [])
+      .map((item) => item.songInfo)
+      .filter((song): song is SearchSong => Boolean(song?.mid && song.title));
+  } catch {
+    return [];
+  }
+}
+
+async function resolveAlbumSongs(
+  query: TrackQuery,
+  seedSongs: readonly SearchSong[],
+  signal: AbortSignal,
+): Promise<SearchSong[]> {
+  if (!query.album.trim()) {
+    return [];
+  }
+  let ref = findAlbumRef(seedSongs, query);
+  if (!ref) {
+    for (const albumQuery of albumSearchQueries(query)) {
+      const songs = await searchSongs(albumQuery, signal);
+      ref = findAlbumRef(songs, query);
+      if (ref) {
+        break;
+      }
+    }
+  }
+  if (!ref) {
+    return [];
+  }
+  return fetchAlbumSongs(ref.mid, ref.id, signal);
+}
+
+/** 专辑搜索词变体：连字符拆开、去掉歌手前缀，方便搜到同专辑后几首。 */
+function albumSearchQueries(query: TrackQuery): string[] {
+  const album = query.album.trim();
+  const artist = query.artist.trim();
+  if (!album) {
+    return [];
+  }
+  const queries = new Set<string>();
+  const spaced = album.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  for (const albumText of [album, spaced]) {
+    queries.add([albumText, artist].filter(Boolean).join(" "));
+  }
+  if (artist) {
+    const artistNorm = normalize(artist);
+    const spacedNorm = normalize(spaced);
+    if (artistNorm && spacedNorm.startsWith(artistNorm)) {
+      const rest = spaced
+        .split(/\s+/)
+        .filter((part) => normalize(part) !== artistNorm)
+        .join(" ")
+        .trim();
+      if (rest) {
+        queries.add([rest, artist].filter(Boolean).join(" "));
+      }
+    }
+  }
+  return [...queries];
 }
 
 export async function findQqAlbumCover(
@@ -257,24 +437,50 @@ export async function findQqAlbumCover(
   return undefined;
 }
 
+function candidatesFromSongs(songs: readonly SearchSong[]): LyricCandidate[] {
+  return songs
+    .map(toCandidate)
+    .filter((item): item is LyricCandidate => item !== null);
+}
+
+/** 有目标专辑命中时只从同专辑拉 QRC，避免落到别的版本。 */
+function lyricFetchOrder(
+  candidates: readonly LyricCandidate[],
+  query: TrackQuery,
+): LyricCandidate[] {
+  const ranked = rankedCandidates(candidates, query);
+  if (!query.album.trim()) {
+    return ranked;
+  }
+  const albumOnly = ranked.filter((candidate) =>
+    albumNamesMatch(candidate.album, query.album),
+  );
+  return albumOnly.length > 0 ? albumOnly : ranked;
+}
+
 export async function lookupQqMusic(
   query: TrackQuery,
   keyword: string,
   parentSignal?: AbortSignal,
 ): Promise<ProviderLyric | null> {
-  const signal = providerSignal(parentSignal);
+  const signal = mergeSignals(
+    parentSignal,
+    AbortSignal.timeout(QQ_LOOKUP_TIMEOUT_MS),
+  );
   try {
-    const songs = await searchSongs(keyword, signal);
-    const candidates = songs
-      .map(toCandidate)
-      .filter((item): item is LyricCandidate => item !== null);
+    const keywordSongs = await searchSongs(keyword, signal);
+    // 有专辑名时直接拉曲目表，避免后几首在搜索结果里被挤掉。
+    const albumSongs = await resolveAlbumSongs(query, keywordSongs, signal);
+    const candidates = candidatesFromSongs(
+      mergeSongs([albumSongs, keywordSongs]),
+    );
     const best = pickBestCandidate(candidates, query);
     const mid = best?.extra?.mid;
     if (!best || !mid) {
       return null;
     }
 
-    for (const candidate of rankedCandidates(candidates, query)) {
+    for (const candidate of lyricFetchOrder(candidates, query)) {
       const songId = Number(candidate.extra?.id || 0);
       if (!Number.isFinite(songId) || songId <= 0) {
         continue;

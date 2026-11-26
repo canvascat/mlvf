@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   albumNamesMatch,
+  buildSearchKeyword,
   parseLyricFormatPreference,
   pickBestCandidate,
   pickBestLyric,
@@ -62,6 +63,66 @@ function hit(
     candidate: candidate(partial),
   };
 }
+
+test("搜索关键词带上专辑名，方便命中同专辑版本", () => {
+  assert.equal(
+    buildSearchKeyword({
+      title: "漫步人生路",
+      artist: "邓丽君",
+      album: "邓丽君-传奇的诞生",
+      durationMs: 223_880,
+    }),
+    "邓丽君-传奇的诞生 漫步人生路 邓丽君",
+  );
+});
+
+test("同名同时长时优先同专辑，包含关系的专辑名也算", () => {
+  const track: TrackQuery = {
+    title: "漫步人生路",
+    artist: "邓丽君",
+    album: "邓丽君-传奇的诞生",
+    durationMs: 223_880,
+  };
+  const chosen = pickBestCandidate(
+    [
+      candidate({
+        name: "漫步人生路",
+        artist: "邓丽君/陈洁仪",
+        album: "THE POETESS 邓丽君70周年特集",
+        duration: 224_000,
+      }),
+      candidate({
+        name: "漫步人生路",
+        artist: "邓丽君",
+        album: "传奇的诞生",
+        duration: 222_000,
+      }),
+    ],
+    track,
+  );
+  assert.equal(chosen?.album, "传奇的诞生");
+});
+
+test("中文日文括号互译的歌名也能对上同专辑版本", () => {
+  const track: TrackQuery = {
+    title: "任时光在身旁流逝 (日文)",
+    artist: "邓丽君",
+    album: "邓丽君-传奇的诞生",
+    durationMs: 251_000,
+  };
+  const chosen = pickBestCandidate(
+    [
+      candidate({
+        name: "時の流れに身をまかせ (任时光从身边流逝)",
+        artist: "邓丽君",
+        album: "邓丽君-传奇的诞生",
+        duration: 251_000,
+      }),
+    ],
+    track,
+  );
+  assert.equal(chosen?.name, "時の流れに身をまかせ (任时光从身边流逝)");
+});
 
 test("专辑名忽略空格和波浪号", () => {
   assert.equal(

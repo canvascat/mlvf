@@ -51,6 +51,109 @@ function nameCore(text: string | undefined | null): string {
   return normalize(value);
 }
 
+const NAME_PAREN_SKIP = new Set([
+  "日文",
+  "live",
+  "remix",
+  "instrumental",
+  "inst",
+  "karaoke",
+]);
+
+/** 括号内外的歌名片段；「中文 (日文)」才能对上「日文原题 (中文译名)」。 */
+function nameTokens(text: string | undefined | null): string[] {
+  const raw = text ?? "";
+  const tokens = new Set<string>();
+  const core = nameCore(raw);
+  if (core) {
+    tokens.add(core);
+  }
+  for (const match of raw.matchAll(/[(（]([^()（）]+)[)）]/g)) {
+    const part = normalize(match[1]);
+    if (!part || NAME_PAREN_SKIP.has(part) || part.startsWith("livein")) {
+      continue;
+    }
+    tokens.add(part);
+  }
+  const full = normalize(raw);
+  if (full) {
+    tokens.add(full);
+  }
+  return [...tokens];
+}
+
+function editDistance(left: string, right: string): number {
+  if (left === right) {
+    return 0;
+  }
+  if (!left.length) {
+    return right.length;
+  }
+  if (!right.length) {
+    return left.length;
+  }
+  const prev = Array.from({ length: right.length + 1 }, (_, i) => i);
+  const curr = new Array<number>(right.length + 1);
+  for (let i = 1; i <= left.length; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= right.length; j += 1) {
+      const cost = left[i - 1] === right[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j]! + 1, curr[j - 1]! + 1, prev[j - 1]! + cost);
+    }
+    for (let j = 0; j <= right.length; j += 1) {
+      prev[j] = curr[j]!;
+    }
+  }
+  return prev[right.length]!;
+}
+
+/** 两段歌名是否够像：全等、互相包含，或短串编辑距离很小。 */
+function nameTokensRelate(left: string, right: string): boolean {
+  if (!left || !right) {
+    return false;
+  }
+  if (left === right) {
+    return true;
+  }
+  if (bothContains(left, right)) {
+    const longer = Math.max(left.length, right.length);
+    const shorter = Math.min(left.length, right.length);
+    return shorter / longer >= NAME_CONTAIN_MIN_RATIO;
+  }
+  const longer = Math.max(left.length, right.length);
+  if (longer < 4 || Math.abs(left.length - right.length) > 2) {
+    return false;
+  }
+  // 「任时光在身旁流逝」对「任时光从身边流逝」这类译名差一两字
+  return editDistance(left, right) <= 2;
+}
+
+function titlesRelate(
+  trackTitle: string,
+  candidateTitle: string,
+): { exact: boolean; soft: boolean } {
+  const trackName = normalize(trackTitle);
+  const candName = normalize(candidateTitle);
+  const trackCore = nameCore(trackTitle);
+  const candCore = nameCore(candidateTitle);
+  const exact =
+    (candName.length > 0 && candName === trackName) ||
+    (candCore.length > 0 && candCore === trackCore);
+  if (exact) {
+    return { exact: true, soft: true };
+  }
+  const trackTokens = nameTokens(trackTitle);
+  const candTokens = nameTokens(candidateTitle);
+  for (const left of trackTokens) {
+    for (const right of candTokens) {
+      if (nameTokensRelate(left, right)) {
+        return { exact: false, soft: true };
+      }
+    }
+  }
+  return { exact: false, soft: false };
+}
+
 /** 本地专辑名和在线专辑名是否同一张。波浪号和空格不算差别。 */
 export function albumNamesMatch(
   left: string | undefined | null,
@@ -64,7 +167,7 @@ export function albumNamesMatch(
 }
 
 export function buildSearchKeyword(query: TrackQuery): string {
-  return [query.title, query.artist]
+  return [query.album, query.title, query.artist]
     .map((part) => part.trim())
     .filter(Boolean)
     .join(" ");
@@ -145,28 +248,16 @@ export function scoreCandidate(
   candidate: LyricCandidate,
   query: TrackQuery,
 ): number {
-  const trackName = normalize(query.title);
   const trackArtists = queryArtists(query);
   const trackAlbum = normalize(query.album);
   const trackDuration = query.durationMs;
-  const candName = normalize(candidate.name);
   const candAlbum = normalize(candidate.album);
 
-  const trackCore = nameCore(query.title);
-  const candCore = nameCore(candidate.name);
-  const nameExact =
-    (candName.length > 0 && candName === trackName) ||
-    (candCore.length > 0 && candCore === trackCore);
-  if (!nameExact) {
-    if (!bothContains(candName, trackName)) {
-      return -1;
-    }
-    const longer = Math.max(candName.length, trackName.length);
-    const shorter = Math.min(candName.length, trackName.length);
-    if (shorter / longer < NAME_CONTAIN_MIN_RATIO) {
-      return -1;
-    }
+  const name = titlesRelate(query.title, candidate.name);
+  if (!name.soft) {
+    return -1;
   }
+  const nameExact = name.exact;
 
   if (durationFar(candidate.duration, trackDuration)) {
     return -1;
@@ -191,8 +282,16 @@ export function scoreCandidate(
   } else if (artist.contains) {
     score += 2;
   }
-  if (trackAlbum && candAlbum === trackAlbum) {
-    score += 2;
+  if (trackAlbum && candAlbum) {
+    if (candAlbum === trackAlbum) {
+      score += 8;
+    } else if (
+      bothContains(candAlbum, trackAlbum) &&
+      Math.min(candAlbum.length, trackAlbum.length) >= 4
+    ) {
+      // 「传奇的诞生」对上「邓丽君-传奇的诞生」这类包含关系
+      score += 5;
+    }
   }
   if (durationClose(candidate.duration, trackDuration)) {
     score += 3;
