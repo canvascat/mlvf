@@ -40,20 +40,19 @@ export function prepareDisplayText(value: string): string {
   return toSimplified(repaired);
 }
 
-/** QQ 的假名注音坏掉时会在括号外连着写多位数字，例如 `1ま11111し`。这种行整行丢掉。 */
+/**
+ * QQ 用单个数字表示「覆盖几个汉字」，无读音时会写成连续的 `1`（空单位），
+ * 例如标题里的中文译名 `1ま11111し`。这是合法格式，不能整行丢掉。
+ * 保留此函数供旧测试与调用方兼容，始终视为未损坏。
+ */
 export function kanaTagIsCorrupt(line: string): boolean {
-  const trimmed = line.trim();
-  if (!/^\[kana:/i.test(trimmed)) {
-    return false;
-  }
-  const outsideTimes = trimmed.replace(/\([^)]*\)/g, "");
-  return /\d{2,}/.test(outsideTimes);
+  void line;
+  return false;
 }
 
 export function sanitizeLyric(content: string): string {
   return content
     .split(/\r?\n/)
-    .filter((line) => !kanaTagIsCorrupt(line))
     .map((line) => prepareDisplayText(line))
     .join("\n");
 }

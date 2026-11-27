@@ -25,11 +25,15 @@ test("没有假名的繁体转成简体，日文歌词保持原文", () => {
   );
 });
 
-test("坏掉的假名注音整行丢掉，完好的注音保留", () => {
-  assert.equal(kanaTagIsCorrupt("[kana:1ま11111し1さか]"), true);
+test("连续空注音单位是合法假名，整行保留", () => {
+  assert.equal(kanaTagIsCorrupt("[kana:1ま11111し1さか]"), false);
   assert.equal(kanaTagIsCorrupt("[kana:1ゆ1おも1し(3248,89)ょ]"), false);
+  assert.equal(kanaTagIsCorrupt("[kana:1だ1111う1た1だ1じ1ぶん]"), false);
   const cleaned = sanitizeLyric(
     "[kana:1ま11111し1さか]\n[0,1000]負けないで\n[ti:這首歌]",
   );
-  assert.equal(cleaned, "[0,1000]負けないで\n[ti:这首歌]");
+  assert.equal(
+    cleaned,
+    "[kana:1ま11111し1さか]\n[0,1000]負けないで\n[ti:这首歌]",
+  );
 });
