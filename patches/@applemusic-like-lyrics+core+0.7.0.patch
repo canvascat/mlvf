@@ -1,0 +1,139 @@
+diff --git a/node_modules/@applemusic-like-lyrics/core/dist/amll-core.cjs b/node_modules/@applemusic-like-lyrics/core/dist/amll-core.cjs
+index bd8e38c..c8f9ea1 100644
+--- a/node_modules/@applemusic-like-lyrics/core/dist/amll-core.cjs
++++ b/node_modules/@applemusic-like-lyrics/core/dist/amll-core.cjs
+@@ -6989,21 +6989,29 @@ const OVERFLOW_PENALTY_MULTIPLIER = 1e3;
+ *
+ * 相对于容器宽度
+ */
+-const CJK_BREAK_PENALTY_RATIO = .15;
++const CJK_BREAK_PENALTY_RATIO = 1.2;
+ /**
+ * 截断普通文本（非空格、非 CJK 词界）的惩罚比例
+ */
+-const NORMAL_BREAK_PENALTY_RATIO = .5;
++const NORMAL_BREAK_PENALTY_RATIO = 1.5;
+ /**
+ * 在空格处断开的奖励比例
+ */
+-const SPACE_BREAK_REWARD_RATIO = .4;
++const SPACE_BREAK_REWARD_RATIO = .5;
+ /**
+ * 在标点符号处断开的奖励比例
+ *
+ * 比空格更高以便优先一点在标点处换行
+ */
+-const PUNCTUATION_BREAK_REWARD_RATIO = .6;
++const PUNCTUATION_BREAK_REWARD_RATIO = .7;
++/**
++* 换行后任一段可见字数 ≤ 该值视为过短（孤儿行）
++*/
++const ORPHAN_MAX_CHARS = 3;
++/**
++* 孤儿行惩罚比例（相对容器宽度）
++*/
++const ORPHAN_PENALTY_RATIO = 2;
+ const PUNCTUATION_REGEX = /[,;:!?，。；：！？、）】》」』’”)[\]}>~…]$/;
+ /**
+ * 计算平均行长度的断点位置
+@@ -7046,6 +7054,9 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
+ 			if (j === i + 1) lineCost = (w - containerWidth) ** 2 * OVERFLOW_PENALTY_MULTIPLIER;
+ 			else continue;
+ 		} else lineCost = (containerWidth - w) ** 2;
++		let visibleChars = 0;
++		for (let k = i; k < j; k++) visibleChars += [...children[k].text.replace(/\s/g, "")].length;
++		if (visibleChars <= ORPHAN_MAX_CHARS && !(i === 0 && j === n)) lineCost += (containerWidth * ORPHAN_PENALTY_RATIO) ** 2;
+ 		let breakPenalty = 0;
+ 		if (j < n) {
+ 			const prevChild = children[j - 1];
+@@ -7146,7 +7157,8 @@ var LineBalancer = class {
+ 				}
+ 				layoutWidth = visualWidth;
+ 			}
+-			const safeContainerWidth = Math.max(1, containerWidth);
++			/* 当前行弹簧放大时视觉更宽，按未放大宽度算会漏插 <br>，留给 CSS 软折孤字 */
++			const safeContainerWidth = Math.max(1, containerWidth * .9);
+ 			if (layoutWidth <= safeContainerWidth) {
+ 				this.lastBalancedContainerWidth = containerWidth;
+ 				return;
+diff --git a/node_modules/@applemusic-like-lyrics/core/dist/amll-core.mjs b/node_modules/@applemusic-like-lyrics/core/dist/amll-core.mjs
+index 952d88a..ed85e8a 100644
+--- a/node_modules/@applemusic-like-lyrics/core/dist/amll-core.mjs
++++ b/node_modules/@applemusic-like-lyrics/core/dist/amll-core.mjs
+@@ -6956,21 +6956,29 @@ const OVERFLOW_PENALTY_MULTIPLIER = 1e3;
+ *
+ * 相对于容器宽度
+ */
+-const CJK_BREAK_PENALTY_RATIO = .15;
++const CJK_BREAK_PENALTY_RATIO = 1.2;
+ /**
+ * 截断普通文本（非空格、非 CJK 词界）的惩罚比例
+ */
+-const NORMAL_BREAK_PENALTY_RATIO = .5;
++const NORMAL_BREAK_PENALTY_RATIO = 1.5;
+ /**
+ * 在空格处断开的奖励比例
+ */
+-const SPACE_BREAK_REWARD_RATIO = .4;
++const SPACE_BREAK_REWARD_RATIO = .5;
+ /**
+ * 在标点符号处断开的奖励比例
+ *
+ * 比空格更高以便优先一点在标点处换行
+ */
+-const PUNCTUATION_BREAK_REWARD_RATIO = .6;
++const PUNCTUATION_BREAK_REWARD_RATIO = .7;
++/**
++* 换行后任一段可见字数 ≤ 该值视为过短（孤儿行）
++*/
++const ORPHAN_MAX_CHARS = 3;
++/**
++* 孤儿行惩罚比例（相对容器宽度）
++*/
++const ORPHAN_PENALTY_RATIO = 2;
+ const PUNCTUATION_REGEX = /[,;:!?，。；：！？、）】》」』’”)[\]}>~…]$/;
+ /**
+ * 计算平均行长度的断点位置
+@@ -7013,6 +7021,9 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
+ 			if (j === i + 1) lineCost = (w - containerWidth) ** 2 * OVERFLOW_PENALTY_MULTIPLIER;
+ 			else continue;
+ 		} else lineCost = (containerWidth - w) ** 2;
++		let visibleChars = 0;
++		for (let k = i; k < j; k++) visibleChars += [...children[k].text.replace(/\s/g, "")].length;
++		if (visibleChars <= ORPHAN_MAX_CHARS && !(i === 0 && j === n)) lineCost += (containerWidth * ORPHAN_PENALTY_RATIO) ** 2;
+ 		let breakPenalty = 0;
+ 		if (j < n) {
+ 			const prevChild = children[j - 1];
+@@ -7113,7 +7124,8 @@ var LineBalancer = class {
+ 				}
+ 				layoutWidth = visualWidth;
+ 			}
+-			const safeContainerWidth = Math.max(1, containerWidth);
++			/* 当前行弹簧放大时视觉更宽，按未放大宽度算会漏插 <br>，留给 CSS 软折孤字 */
++			const safeContainerWidth = Math.max(1, containerWidth * .9);
+ 			if (layoutWidth <= safeContainerWidth) {
+ 				this.lastBalancedContainerWidth = containerWidth;
+ 				return;
+diff --git a/node_modules/@applemusic-like-lyrics/core/dist/style.css b/node_modules/@applemusic-like-lyrics/core/dist/style.css
+index 0ac89ca..1d174e1 100644
+--- a/node_modules/@applemusic-like-lyrics/core/dist/style.css
++++ b/node_modules/@applemusic-like-lyrics/core/dist/style.css
+@@ -83,6 +83,8 @@
+ }
+ 
+ .FmKaba_lyricMainLine {
++  /* 子字是 inline-block，normal 会在字边界软折成孤字；只认 LineBalancer 的 <br> */
++  white-space: nowrap;
+   contain: layout style;
+   margin: -1em;
+   padding: 1em;
+@@ -129,7 +131,8 @@
+   }
+ 
+   & > span, & span.FmKaba_emphasizeWrapper {
+-    white-space: pre-wrap;
++    /* nowrap/pre：只认 <br>，禁止浏览器把 CJK 软折成孤字 */
++    white-space: pre;
+     vertical-align: bottom;
+     contain: layout style;
+     margin: -1em;
