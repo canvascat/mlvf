@@ -173,19 +173,39 @@ function isColonWord(word: string): boolean {
   return /^[：:]+$/.test(word.trim());
 }
 
-function isRoleOnlyLine(words: LyricLine["words"]): boolean {
-  const text = words
+function joinedWordText(words: LyricLine["words"]): string {
+  return words
     .map((word) => word.word)
     .join("")
     .replace(/\s/g, "");
-  return ROLE_ONLY_LINE.test(text);
 }
+
+function isRoleOnlyLine(words: LyricLine["words"]): boolean {
+  return ROLE_ONLY_LINE.test(joinedWordText(words));
+}
+
+function roleOnlySpeaker(words: LyricLine["words"]): string | undefined {
+  const match = joinedWordText(words).match(/^([\u4e00-\u9fffA-Za-z]{1,3})[：:]$/);
+  return match?.[1];
+}
+
+function normalizeSpeaker(label: string): string {
+  if (label === "男声") return "男";
+  if (label === "女声") return "女";
+  if (label === "合唱") return "合";
+  return label;
+}
+
+function isChorusSpeaker(label: string): boolean {
+  return label === "合" || label === "合唱";
+}
+
 /**
  * 去掉行首角色标记。QQ QRC 常把「男：呼」粘成一个 timed 词，需从该词里剥前缀。
  */
 function stripSpeakerPrefix(words: LyricLine["words"]): {
   words: LyricLine["words"];
-  stripped: boolean;
+  speaker?: string;
 } {
   let index = 0;
   while (index < words.length && isBlankWord(words[index]?.word ?? "")) {
@@ -193,67 +213,91 @@ function stripSpeakerPrefix(words: LyricLine["words"]): {
   }
   const first = words[index];
   if (!first) {
-    return { words, stripped: false };
+    return { words };
   }
   const token = first.word.trim();
 
-  if (DUET_SPEAKER_EXACT.test(token)) {
-    return { words: words.slice(index + 1), stripped: true };
+  const exact = token.match(DUET_SPEAKER_EXACT);
+  if (exact) {
+    return { words: words.slice(index + 1), speaker: exact[1] };
   }
 
   const glued = token.match(DUET_SPEAKER_GLUED);
   if (glued) {
     return {
       words: [{ ...first, word: glued[2]! }, ...words.slice(index + 1)],
-      stripped: true,
+      speaker: glued[1],
     };
   }
 
   if (!DUET_SPEAKER.test(token)) {
-    return { words, stripped: false };
+    return { words };
   }
   let colon = index + 1;
   while (colon < words.length && isBlankWord(words[colon]?.word ?? "")) {
     colon += 1;
   }
   if (colon < words.length && isColonWord(words[colon]?.word ?? "")) {
-    return { words: words.slice(colon + 1), stripped: true };
+    return { words: words.slice(colon + 1), speaker: token };
   }
-  return { words, stripped: false };
+  return { words };
 }
+
+type PreparedDuetLine = {
+  line: LyricLine;
+  words: LyricLine["words"];
+  section: number;
+};
 
 /**
  * 对唱行首的「方：」「徐：」「男：」「女：」「合：」以及单独的「李：」等角色行只用来分段。
- * 去掉标记后，第一段靠左，之后左右交替。
+ * 去掉标记后，仅当非合唱角色恰好两人时左右交替；三人或以上保持原排布。
  */
 export function applyDuetSections(lines: readonly LyricLine[]): LyricLine[] {
   let section = 0;
-  const result: LyricLine[] = [];
+  const speakers = new Set<string>();
+  const prepared: PreparedDuetLine[] = [];
+
   for (const line of lines) {
     if (isRoleOnlyLine(line.words)) {
+      const label = roleOnlySpeaker(line.words);
+      if (label) {
+        speakers.add(normalizeSpeaker(label));
+      }
       section += 1;
       continue;
     }
     const stripped = stripSpeakerPrefix(line.words);
     const words = stripped.words;
-    if (stripped.stripped) {
+    if (stripped.speaker) {
+      speakers.add(normalizeSpeaker(stripped.speaker));
       section += 1;
     }
     const visible = words.some((word) => !isBlankWord(word.word));
     if (!visible) {
       continue;
     }
+    prepared.push({ line, words, section });
+  }
+
+  const pairedSpeakers = [...speakers].filter((label) => !isChorusSpeaker(label));
+  const useSideLayout = pairedSpeakers.length === 2;
+
+  return prepared.map(({ line, words, section: lineSection }) => {
     const first = words[0];
     const last = words[words.length - 1];
-    result.push({
+    return {
       ...line,
       words,
       startTime: first?.startTime ?? line.startTime,
       endTime: last?.endTime ?? line.endTime,
-      isDuet: section === 0 ? line.isDuet : section % 2 === 0,
-    });
-  }
-  return result;
+      isDuet: useSideLayout
+        ? lineSection === 0
+          ? line.isDuet
+          : lineSection % 2 === 0
+        : false,
+    };
+  });
 }
 
 export function shiftLyricLines(
