@@ -162,6 +162,8 @@ const DUET_SPEAKER_NAME = "男声|女声|合唱|男|女|合|方|徐";
 const DUET_SPEAKER = new RegExp(`^(?:${DUET_SPEAKER_NAME})$`);
 const DUET_SPEAKER_EXACT = new RegExp(`^(${DUET_SPEAKER_NAME})[：:]$`);
 const DUET_SPEAKER_GLUED = new RegExp(`^(${DUET_SPEAKER_NAME})[：:](.+)$`);
+/** 单独成行的「李：」「周：」「品：」等角色标记，不含「词：李宗盛」这类正文 */
+const ROLE_ONLY_LINE = /^[\u4e00-\u9fffA-Za-z]{1,3}[：:]$/;
 
 function isBlankWord(word: string): boolean {
   return word.trim().length === 0;
@@ -171,6 +173,13 @@ function isColonWord(word: string): boolean {
   return /^[：:]+$/.test(word.trim());
 }
 
+function isRoleOnlyLine(words: LyricLine["words"]): boolean {
+  const text = words
+    .map((word) => word.word)
+    .join("")
+    .replace(/\s/g, "");
+  return ROLE_ONLY_LINE.test(text);
+}
 /**
  * 去掉行首角色标记。QQ QRC 常把「男：呼」粘成一个 timed 词，需从该词里剥前缀。
  */
@@ -214,13 +223,17 @@ function stripSpeakerPrefix(words: LyricLine["words"]): {
 }
 
 /**
- * 对唱行首的「方：」「徐：」「男：」「女：」「合：」只用来分段。
+ * 对唱行首的「方：」「徐：」「男：」「女：」「合：」以及单独的「李：」等角色行只用来分段。
  * 去掉标记后，第一段靠左，之后左右交替。
  */
 export function applyDuetSections(lines: readonly LyricLine[]): LyricLine[] {
   let section = 0;
   const result: LyricLine[] = [];
   for (const line of lines) {
+    if (isRoleOnlyLine(line.words)) {
+      section += 1;
+      continue;
+    }
     const stripped = stripSpeakerPrefix(line.words);
     const words = stripped.words;
     if (stripped.stripped) {
