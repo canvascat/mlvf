@@ -158,8 +158,10 @@ export function parseLyricText(raw: string, format: LyricFormat): LyricLine[] {
   return applyDuetSections(parsed);
 }
 
-const DUET_SPEAKER =
-  /^(?:男声|女声|合唱|男|女|合|方|徐)$/;
+const DUET_SPEAKER_NAME = "男声|女声|合唱|男|女|合|方|徐";
+const DUET_SPEAKER = new RegExp(`^(?:${DUET_SPEAKER_NAME})$`);
+const DUET_SPEAKER_EXACT = new RegExp(`^(${DUET_SPEAKER_NAME})[：:]$`);
+const DUET_SPEAKER_GLUED = new RegExp(`^(${DUET_SPEAKER_NAME})[：:](.+)$`);
 
 function isBlankWord(word: string): boolean {
   return word.trim().length === 0;
@@ -169,27 +171,46 @@ function isColonWord(word: string): boolean {
   return /^[：:]+$/.test(word.trim());
 }
 
-function speakerPrefixLength(words: LyricLine["words"]): number {
+/**
+ * 去掉行首角色标记。QQ QRC 常把「男：呼」粘成一个 timed 词，需从该词里剥前缀。
+ */
+function stripSpeakerPrefix(words: LyricLine["words"]): {
+  words: LyricLine["words"];
+  stripped: boolean;
+} {
   let index = 0;
   while (index < words.length && isBlankWord(words[index]?.word ?? "")) {
     index += 1;
   }
-  const token = (words[index]?.word ?? "").trim();
-  const named = token.match(/^(男声|女声|合唱|男|女|合|方|徐)[：:]$/);
-  if (named) {
-    return index + 1;
+  const first = words[index];
+  if (!first) {
+    return { words, stripped: false };
   }
+  const token = first.word.trim();
+
+  if (DUET_SPEAKER_EXACT.test(token)) {
+    return { words: words.slice(index + 1), stripped: true };
+  }
+
+  const glued = token.match(DUET_SPEAKER_GLUED);
+  if (glued) {
+    return {
+      words: [{ ...first, word: glued[2]! }, ...words.slice(index + 1)],
+      stripped: true,
+    };
+  }
+
   if (!DUET_SPEAKER.test(token)) {
-    return 0;
+    return { words, stripped: false };
   }
   let colon = index + 1;
   while (colon < words.length && isBlankWord(words[colon]?.word ?? "")) {
     colon += 1;
   }
   if (colon < words.length && isColonWord(words[colon]?.word ?? "")) {
-    return colon + 1;
+    return { words: words.slice(colon + 1), stripped: true };
   }
-  return 0;
+  return { words, stripped: false };
 }
 
 /**
@@ -200,9 +221,9 @@ export function applyDuetSections(lines: readonly LyricLine[]): LyricLine[] {
   let section = 0;
   const result: LyricLine[] = [];
   for (const line of lines) {
-    const prefix = speakerPrefixLength(line.words);
-    const words = prefix > 0 ? line.words.slice(prefix) : line.words;
-    if (prefix > 0) {
+    const stripped = stripSpeakerPrefix(line.words);
+    const words = stripped.words;
+    if (stripped.stripped) {
       section += 1;
     }
     const visible = words.some((word) => !isBlankWord(word.word));
