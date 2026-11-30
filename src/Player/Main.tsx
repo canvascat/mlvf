@@ -8,6 +8,7 @@ export const Player: React.FC<PlayerCompositionProps> = (track) => {
       style={{
         backgroundColor: "black",
         fontWeight: "bold",
+        scale: 0.997
       }}
     >
       <SongPlayer {...track} />
