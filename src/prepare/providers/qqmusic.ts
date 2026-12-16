@@ -462,15 +462,26 @@ export async function lookupQqMusic(
   query: TrackQuery,
   keyword: string,
   parentSignal?: AbortSignal,
+  albumMid?: string,
 ): Promise<ProviderLyric | null> {
   const signal = mergeSignals(
     parentSignal,
     AbortSignal.timeout(QQ_LOOKUP_TIMEOUT_MS),
   );
   try {
-    const keywordSongs = await searchSongs(keyword, signal);
-    // 有专辑名时直接拉曲目表，避免后几首在搜索结果里被挤掉。
-    const albumSongs = await resolveAlbumSongs(query, keywordSongs, signal);
+    const pinnedAlbumSongs = albumMid?.trim()
+      ? await fetchAlbumSongs(albumMid.trim(), 0, signal)
+      : [];
+    let keywordSongs: SearchSong[] = [];
+    try {
+      keywordSongs = await searchSongs(keyword, signal);
+    } catch {
+      keywordSongs = [];
+    }
+    // 有专辑编号时直接用曲目表。搜索经常空返回，后几首会因此拿不到 QRC。
+    const albumSongs = pinnedAlbumSongs.length
+      ? pinnedAlbumSongs
+      : await resolveAlbumSongs(query, keywordSongs, signal);
     const candidates = candidatesFromSongs(
       mergeSongs([albumSongs, keywordSongs]),
     );

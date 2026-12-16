@@ -20,6 +20,14 @@ export function prepareWorkDir(sourcePath: string, root = process.cwd()): string
   return path.join(path.resolve(root), PREPARE_DIRNAME, path.basename(sourceDir));
 }
 
+export function directoryEntryNames(filePath: string): string[] {
+  try {
+    return readdirSync(path.dirname(path.resolve(filePath)));
+  } catch {
+    return [];
+  }
+}
+
 export function listRelatedFiles(inputPath: string): string[] {
   const source = path.resolve(inputPath);
   const dir = path.dirname(source);

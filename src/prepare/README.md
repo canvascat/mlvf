@@ -22,6 +22,7 @@ nub run _prepare -- --audio <音频或CUE>
 | `--lyric-offset` | 人工确认后的歌词偏移（毫秒）。不传只报告疑似值 |
 | `--accept-edge-credits` | 确认本次报出的首尾疑似署名为无效行，并把冒号左边的署名加入默认规则。不传只报告 |
 | `--lyric-format` | 优先使用的歌词格式：`krc`、`ttml`、`yrc`、`qrc`、`lys`、`lrc`。没有该格式时退回默认选择。`krc` 是酷狗逐字稿，写出时仍是 `.yrc` |
+| `--qq-album` | QQ 音乐专辑 mid。给出时直接拉这张专辑的曲目，不靠搜索 |
 | `-h` | 帮助 |
 
 ALAC（`.m4a`）浏览器解不了，预览、背景分析和渲染都会报 `Audio track cannot be decoded`。备料时先用 ffmpeg 无损转成同名 `.flac`（采样率、位深、标签、封面不变），json 的 `audioFileUrl` 指向 FLAC，预处理目录里的 ALAC 副本保留不动。简介里的音源行和「无损转为 FLAC 封装」的说明跟着写。

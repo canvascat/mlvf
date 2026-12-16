@@ -1,3 +1,4 @@
+import path from "node:path";
 import { titleFromAudioPath } from "../export/timing";
 import { parseLyricText } from "../helpers/lyrics";
 import { readRmsEnvelope } from "./audio-envelope";
@@ -19,8 +20,14 @@ import { lookupKugou } from "./providers/kugou";
 import { lookupLrclib } from "./providers/lrclib";
 import { lookupNetease } from "./providers/netease";
 import { lookupQqMusic } from "./providers/qqmusic";
+import { directoryEntryNames } from "./stage";
 import { firstNonBlank, readLocalTags, resolveQueryTitle } from "./tags";
-import { prepareDisplayText, sanitizeLyric } from "./text-cleanup";
+import {
+  prepareDisplayText,
+  repairLegacyChinese,
+  sanitizeLyric,
+  textIsJapanese,
+} from "./text-cleanup";
 import type {
   CoverSource,
   LookupResult,
@@ -104,6 +111,7 @@ export async function lookupTrack(options: {
   cover?: ResolvedCover;
   ignoreEmbeddedLyric?: boolean;
   lyricFormat?: LyricFormatPreference;
+  qqAlbumMid?: string;
   signal?: AbortSignal;
 }): Promise<LookupResult> {
   const tags = await readLocalTags(options.audioPath);
@@ -115,12 +123,28 @@ export async function lookupTrack(options: {
       ? options.durationInSeconds
       : tags.durationInSeconds;
 
+  const rawTitle = repairLegacyChinese(
+    resolveQueryTitle(tags, options.audioPath, options.title),
+  );
+  const rawArtist = repairLegacyChinese(
+    firstNonBlank(options.artist, tags.artist),
+  );
+  const rawAlbum = repairLegacyChinese(
+    firstNonBlank(options.album, tags.album),
+  );
+  const japaneseRelease = textIsJapanese([
+    rawTitle,
+    rawArtist,
+    rawAlbum,
+    path.basename(options.audioPath),
+    ...directoryEntryNames(options.audioPath),
+  ]);
+  const asQuery = (value: string) =>
+    prepareDisplayText(value, { japanese: japaneseRelease });
   const query: TrackQuery = {
-    title: prepareDisplayText(
-      resolveQueryTitle(tags, options.audioPath, options.title),
-    ),
-    artist: prepareDisplayText(firstNonBlank(options.artist, tags.artist)),
-    album: prepareDisplayText(firstNonBlank(options.album, tags.album)),
+    title: asQuery(rawTitle),
+    artist: asQuery(rawArtist),
+    album: asQuery(rawAlbum),
     durationMs: Math.round(trackDuration * 1000),
   };
   const keyword = buildSearchKeyword(query);
@@ -147,7 +171,9 @@ export async function lookupTrack(options: {
   const [netease, qqmusic, kugou, lrclib, appleTtml, itunes, albumCoverHit] =
     await Promise.all([
       needsLyric ? lookupNetease(query, keyword, signal) : Promise.resolve(null),
-      needsLyric ? lookupQqMusic(query, keyword, signal) : Promise.resolve(null),
+      needsLyric
+        ? lookupQqMusic(query, keyword, signal, options.qqAlbumMid)
+        : Promise.resolve(null),
       needsLyric ? lookupKugou(query, keyword, signal) : Promise.resolve(null),
       needsLyric ? lookupLrclib(query, keyword, signal) : Promise.resolve(null),
       needsLyric
@@ -195,8 +221,18 @@ export async function lookupTrack(options: {
     query,
     options.lyricFormat,
   );
+  const japanese =
+    japaneseRelease ||
+    textIsJapanese([
+      picked?.content,
+      picked?.candidate.name,
+      picked?.candidate.artist,
+    ]);
   const lyric = picked
-    ? { ...picked, content: sanitizeLyric(picked.content) }
+    ? {
+        ...picked,
+        content: sanitizeLyric(picked.content, { japanese }),
+      }
     : undefined;
   if (
     options.lyricFormat &&
@@ -241,37 +277,38 @@ export async function lookupTrack(options: {
   }
 
   const filenameTitle = titleFromAudioPath(options.audioPath);
+  const show = (value: string) => prepareDisplayText(value, { japanese });
   return {
     query,
     durationInSeconds: trackDuration,
-    songName: prepareDisplayText(
+    songName: show(
       titleLocked
-        ? query.title
+        ? rawTitle
         : firstNonBlank(
             lyric?.candidate.name,
             itunes?.candidate.name,
-            query.title,
+            rawTitle,
             filenameTitle,
           ),
     ),
     artistName:
-      prepareDisplayText(
+      show(
         artistLocked
-          ? query.artist
+          ? rawArtist
           : firstNonBlank(
               lyric?.candidate.artist,
               itunes?.candidate.artist,
-              query.artist,
+              rawArtist,
             ),
       ) || "未知创作者",
     albumName:
-      prepareDisplayText(
+      show(
         albumLocked
-          ? query.album
+          ? rawAlbum
           : firstNonBlank(
               lyric?.candidate.album,
               itunes?.candidate.album,
-              query.album,
+              rawAlbum,
             ),
       ) || "未知专辑",
     lyric: lyric

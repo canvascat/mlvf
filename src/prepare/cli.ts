@@ -51,6 +51,7 @@ const USAGE = `用法: nub run prepare -- --audio <音频或CUE> [--out <目录>
   --lyric-offset  核对后确认的歌词偏移（毫秒）。不传则只报告疑似值，不写入
   --accept-edge-credits  确认本次报出的首尾疑似署名为无效行，并把冒号左边的署名加入默认规则
   --lyric-format  优先使用的歌词格式：krc、ttml、yrc、qrc、lys、lrc。没有该格式时退回默认选择。krc 是酷狗逐字稿，写出时仍是 yrc
+  --qq-album  QQ 音乐专辑 mid。给出时直接拉这张专辑的曲目，不靠搜索
   -h, --help
 `;
 
@@ -63,6 +64,7 @@ type PrepareArgs = {
   lyricOffset?: number;
   acceptEdgeCredits?: boolean;
   lyricFormat?: LyricFormatPreference;
+  qqAlbumMid?: string;
 };
 
 function parsePrepareArgs(argv: string[]): PrepareArgs {
@@ -76,6 +78,7 @@ function parsePrepareArgs(argv: string[]): PrepareArgs {
     "lyric-offset"?: string;
     "accept-edge-credits"?: boolean;
     "lyric-format"?: string;
+    "qq-album"?: string;
     help?: boolean;
   };
 
@@ -91,6 +94,7 @@ function parsePrepareArgs(argv: string[]): PrepareArgs {
         "lyric-offset": { type: "string" },
         "accept-edge-credits": { type: "boolean" },
         "lyric-format": { type: "string" },
+        "qq-album": { type: "string" },
         help: { type: "boolean", short: "h" },
       },
       allowPositionals: false,
@@ -134,6 +138,7 @@ function parsePrepareArgs(argv: string[]): PrepareArgs {
     lyricOffset,
     acceptEdgeCredits: values["accept-edge-credits"],
     lyricFormat,
+    qqAlbumMid: values["qq-album"],
   };
 }
 
@@ -185,6 +190,7 @@ async function main() {
       artist: args.artist,
       album: args.album,
       lyricFormat: args.lyricFormat,
+      qqAlbumMid: args.qqAlbumMid,
     });
     const { jsonPath, prepared, hasLyrics } = await writeMaterials({
       audioPath,

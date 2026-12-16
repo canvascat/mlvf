@@ -5,6 +5,7 @@ import {
   prepareDisplayText,
   repairLegacyChinese,
   sanitizeLyric,
+  textIsJapanese,
 } from "./text-cleanup";
 
 test("Latin-1 读出的 GBK 还原成汉字", () => {
@@ -22,6 +23,27 @@ test("没有假名的繁体转成简体，日文歌词保持原文", () => {
   assert.equal(
     prepareDisplayText("ZARD BEST The Single Collection ～軌跡～"),
     "ZARD BEST The Single Collection ～轨迹～",
+  );
+});
+
+test("日文歌即使标题没有假名也不转简体", () => {
+  assert.equal(prepareDisplayText("奇跡", { japanese: true }), "奇跡");
+  assert.equal(prepareDisplayText("手嶌葵", { japanese: true }), "手嶌葵");
+  assert.equal(
+    textIsJapanese(["03. 奇跡.flac", "01. 風につつまれて.flac"]),
+    true,
+  );
+  assert.equal(textIsJapanese(["奇迹", "手嶌葵", "Aoi Works"]), false);
+});
+
+test("日文歌词正文保持原文，中文翻译仍转简体", () => {
+  const cleaned = sanitizeLyric(
+    "[ti:奇跡]\n[0,1000]負けないで\n[rmv-translation]\n[ti:這首歌]\n[00:00.00]奇跡便會降臨",
+    { japanese: true },
+  );
+  assert.equal(
+    cleaned,
+    "[ti:奇跡]\n[0,1000]負けないで\n[rmv-translation]\n[ti:这首歌]\n[00:00.00]奇迹便会降临",
   );
 });
 

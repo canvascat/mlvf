@@ -3,6 +3,7 @@ import {
   lyricFormatRank,
   lyricSelectionRank,
 } from "./lyric-quality";
+import { toSimplified } from "./traditional-to-simplified";
 import type { LyricCandidate, ProviderLyric, TrackQuery } from "./types";
 
 const LYRIC_FORMAT_PREFERENCES = ["krc", "ttml", "yrc", "qrc", "lys", "lrc"] as const;
@@ -31,11 +32,21 @@ const NAME_CONTAIN_MIN_RATIO = 0.34;
 const DURATION_CLOSE_MS = 5000;
 const DURATION_FAR_MS = 20000;
 
+/** 当前运行时的 NFKC 不会把 U+FA11「﨑」收成「崎」。 */
+const COMPAT_IDEOGRAPHS: Record<string, string> = {
+  "\uFA11": "\u5D0E",
+};
+
 export function normalize(text: string | undefined | null): string {
   if (!text) {
     return "";
   }
-  return text.toLowerCase().replace(/[、&;，,/|()·・\s\-_'"`~!?？！.。]+/g, "");
+  const folded = text.normalize("NFKC").replace(/[\uFA11]/g, (char) => {
+    return COMPAT_IDEOGRAPHS[char] ?? char;
+  });
+  return folded
+    .toLowerCase()
+    .replace(/[、&;，,/|()·・\s\-_'"`~!?？！.。]+/g, "");
 }
 
 /** 去掉括号里的译名、版本和合作者，再拿来对歌名。 */
@@ -136,9 +147,12 @@ function titlesRelate(
   const candName = normalize(candidateTitle);
   const trackCore = nameCore(trackTitle);
   const candCore = nameCore(candidateTitle);
+  const trackSimple = normalize(toSimplified(trackTitle));
+  const candSimple = normalize(toSimplified(candidateTitle));
   const exact =
     (candName.length > 0 && candName === trackName) ||
-    (candCore.length > 0 && candCore === trackCore);
+    (candCore.length > 0 && candCore === trackCore) ||
+    (trackSimple.length > 0 && trackSimple === candSimple);
   if (exact) {
     return { exact: true, soft: true };
   }

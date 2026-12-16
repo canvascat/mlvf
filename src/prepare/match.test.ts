@@ -26,6 +26,46 @@ function candidate(partial: Partial<LyricCandidate>): LyricCandidate {
   };
 }
 
+test("兼容汉字和原字算同一个歌手", () => {
+  const picked = pickBestCandidate(
+    [
+      candidate({
+        name: "きょうの空にまるい月（feat.手嶌葵）",
+        artist: "江崎文武",
+        album: "Aoi WorksIII～best collection 2019-2025～",
+        duration: 345_000,
+      }),
+    ],
+    {
+      title: "きょうの空にまるい月(feat.手嶌葵)",
+      artist: "江﨑文武",
+      album: "Aoi WorksIII～best collection 2019-2025～",
+      durationMs: 346_000,
+    },
+  );
+  assert.equal(picked?.artist, "江崎文武");
+});
+
+test("简体查询能对上同一首的日文原题", () => {
+  const picked = pickBestCandidate(
+    [
+      candidate({
+        name: "奇跡",
+        artist: "手嶌葵",
+        album: "Aoi WorksIII～best collection 2019-2025～",
+        duration: 91_000,
+      }),
+    ],
+    {
+      title: "奇迹",
+      artist: "手嶌葵",
+      album: "Aoi WorksIII～best collection 2019-2025～",
+      durationMs: 91_533,
+    },
+  );
+  assert.equal(picked?.name, "奇跡");
+});
+
 const SYLLABLE_TTML =
   '<tt><body><p><span begin="0s">我</span><span begin="0.2s">愿</span><span begin="0.4s">意</span></p></body></tt>';
 

@@ -28,13 +28,23 @@ export function repairLegacyChinese(value: string): string {
   return text;
 }
 
+/** 标题、歌手、专辑、歌词或文件名里有假名，就按日文处理。 */
+export function textIsJapanese(
+  parts: readonly (string | undefined | null)[],
+): boolean {
+  return parts.some((part) => Boolean(part && KANA.test(part)));
+}
+
 /**
- * 先还原乱码。没有平假名或片假名时再繁转简。
- * 带假名的日文保持原文，避免把「負けないで」收成「负けないで」。
+ * 先还原乱码。日文保持原文，避免把「奇跡」收成「奇迹」。
+ * 没有假名、也没有标成日文时，再把繁体转成简体。
  */
-export function prepareDisplayText(value: string): string {
+export function prepareDisplayText(
+  value: string,
+  options?: { japanese?: boolean },
+): string {
   const repaired = repairLegacyChinese(value);
-  if (!repaired || KANA.test(repaired)) {
+  if (!repaired || options?.japanese || KANA.test(repaired)) {
     return repaired;
   }
   return toSimplified(repaired);
@@ -50,9 +60,27 @@ export function kanaTagIsCorrupt(line: string): boolean {
   return false;
 }
 
-export function sanitizeLyric(content: string): string {
+const TRANSLATION_MARK = "[rmv-translation]";
+const ROMAN_MARK = "[rmv-roman]";
+
+export function sanitizeLyric(
+  content: string,
+  options?: { japanese?: boolean },
+): string {
+  let japaneseBody = Boolean(options?.japanese);
   return content
     .split(/\r?\n/)
-    .map((line) => prepareDisplayText(line))
+    .map((line) => {
+      const trimmed = line.trim();
+      if (trimmed === TRANSLATION_MARK) {
+        japaneseBody = false;
+        return line;
+      }
+      if (trimmed === ROMAN_MARK) {
+        japaneseBody = Boolean(options?.japanese);
+        return line;
+      }
+      return prepareDisplayText(line, { japanese: japaneseBody });
+    })
     .join("\n");
 }

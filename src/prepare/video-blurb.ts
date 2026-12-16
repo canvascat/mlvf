@@ -3,9 +3,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { detectLyricFormat, parseLyricText } from "../helpers/lyrics";
 import { fetchJson, fetchText } from "./http";
+import { directoryEntryNames } from "./stage";
 import {
   prepareDisplayText,
   repairLegacyChinese,
+  textIsJapanese,
   toSimplified,
 } from "./text-cleanup";
 
@@ -98,11 +100,13 @@ export async function writeVideoBlurb(options: {
 }): Promise<{ blurb: VideoBlurb; textPath: string }> {
   const facts = await collectFacts(options.audioPath, options.lyricPath);
   const { title, artist, album } = options.overrides ?? {};
+  const show = (value: string) =>
+    prepareDisplayText(value, { japanese: facts.japanese });
   const blurb = buildVideoBlurb({
     ...facts,
-    songName: title?.trim() ? prepareDisplayText(title) : facts.songName,
-    artists: artist?.trim() ? [prepareDisplayText(artist)] : facts.artists,
-    albumName: album?.trim() ? prepareDisplayText(album) : facts.albumName,
+    songName: title?.trim() ? show(title) : facts.songName,
+    artists: artist?.trim() ? [show(artist)] : facts.artists,
+    albumName: album?.trim() ? show(album) : facts.albumName,
     convertedFromAlac: options.convertedFromAlac,
   });
   const textPath = path.join(options.outDir, `${fileStem(options.audioPath)}.txt`);
@@ -115,30 +119,39 @@ async function collectFacts(audioPath: string, lyricPath?: string) {
   const metadata = await parseFile(audioPath);
   const common = metadata.common;
   const lyricText = lyricPath ? await readFile(lyricPath, "utf8").catch(() => "") : "";
+  const japanese = textIsJapanese([
+    common.title,
+    common.artist,
+    ...(common.artists ?? []),
+    common.album,
+    lyricText,
+    path.basename(audioPath),
+    ...directoryEntryNames(audioPath),
+  ]);
+  const show = (value: string) => prepareDisplayText(value, { japanese });
   const ttmlArtists = readTtmlValues(lyricText, "artists");
   const artists = unique(
-    [...(common.artists ?? []), common.artist ?? "", ...ttmlArtists].map(
-      prepareDisplayText,
-    ),
+    [...(common.artists ?? []), common.artist ?? "", ...ttmlArtists].map(show),
   );
   const appleId = readTtmlValues(lyricText, "appleMusicId")[0];
   const qqId = readTtmlValues(lyricText, "qqMusicId")[0];
-  const lyricCredits = creditsFromLyric(lyricText, lyricPath);
+  const lyricCredits = creditsFromLyric(lyricText, lyricPath, japanese);
   const [apple, qqCredits] = await Promise.all([
     appleId ? lookupApple(appleId) : Promise.resolve(undefined),
     lyricCredits.length || !qqId
       ? Promise.resolve([])
-      : lookupQqCredits(qqId),
+      : lookupQqCredits(qqId, japanese),
   ]);
 
   return {
-    songName: prepareDisplayText(
+    japanese,
+    songName: show(
       common.title?.trim() ||
         readTtmlValues(lyricText, "musicName")[0] ||
         fileStem(audioPath),
     ),
     artists,
-    albumName: prepareDisplayText(
+    albumName: show(
       common.album?.trim() || readTtmlValues(lyricText, "album")[0] || "",
     ),
     releaseDate: common.date?.trim() || apple?.releaseDate,
@@ -149,7 +162,7 @@ async function collectFacts(audioPath: string, lyricPath?: string) {
       ? lyricCredits
       : qqCredits.length
         ? qqCredits
-        : tagCredits(common.composer),
+        : tagCredits(common.composer, japanese),
     sampleRate: metadata.format.sampleRate,
     bitsPerSample: metadata.format.bitsPerSample,
     channels: metadata.format.numberOfChannels,
@@ -157,9 +170,13 @@ async function collectFacts(audioPath: string, lyricPath?: string) {
   };
 }
 
-function tagCredits(composer: string[] | undefined): Credit[] {
+function tagCredits(
+  composer: string[] | undefined,
+  japanese: boolean,
+): Credit[] {
   const name = prepareDisplayText(
     composer?.map((item) => item.trim()).filter(Boolean).join("、") ?? "",
+    { japanese },
   );
   return name ? [{ role: "曲", name }] : [];
 }
@@ -208,7 +225,10 @@ async function lookupApple(
   }
 }
 
-async function lookupQqCredits(mid: string): Promise<Credit[]> {
+async function lookupQqCredits(
+  mid: string,
+  japanese: boolean,
+): Promise<Credit[]> {
   try {
     const params = new URLSearchParams({
       format: "json",
@@ -221,7 +241,7 @@ async function lookupQqCredits(mid: string): Promise<Credit[]> {
       { headers: { Referer: "https://y.qq.com/" } },
     );
     const body = JSON.parse(text) as { lyric?: string };
-    return parseCreditLines(body.lyric ?? "");
+    return parseCreditLines(body.lyric ?? "", { japanese });
   } catch {
     return [];
   }
@@ -230,7 +250,11 @@ async function lookupQqCredits(mid: string): Promise<Credit[]> {
 const CREDIT_LINE =
   /^(制作人|製作人|作词|作詞|作曲|编曲|編曲|词|詞|曲)\s*[:：]\s*(.+)$/;
 
-export function creditsFromLyric(text: string, lyricPath?: string): Credit[] {
+export function creditsFromLyric(
+  text: string,
+  lyricPath?: string,
+  japanese = false,
+): Credit[] {
   if (!text.trim()) {
     return [];
   }
@@ -240,7 +264,7 @@ export function creditsFromLyric(text: string, lyricPath?: string): Credit[] {
       const plain = lines
         .map((line) => line.words.map((word) => word.word).join(""))
         .join("\n");
-      const parsed = parseCreditLines(plain);
+      const parsed = parseCreditLines(plain, { japanese });
       if (parsed.length) {
         return parsed;
       }
@@ -248,10 +272,13 @@ export function creditsFromLyric(text: string, lyricPath?: string): Credit[] {
       // 解析失败时再按纯文本扫一遍
     }
   }
-  return parseCreditLines(text);
+  return parseCreditLines(text, { japanese });
 }
 
-export function parseCreditLines(lyric: string): Credit[] {
+export function parseCreditLines(
+  lyric: string,
+  options?: { japanese?: boolean },
+): Credit[] {
   const credits: Credit[] = [];
   for (const raw of lyric.split(/\r?\n/)) {
     const line = raw.replace(/^\[[^\]]+\]/, "").trim();
@@ -265,7 +292,7 @@ export function parseCreditLines(lyric: string): Credit[] {
     }
     credits.push({
       role,
-      name: prepareDisplayText(match[2].replace(/\//g, "、")),
+      name: prepareDisplayText(match[2].replace(/\//g, "、"), options),
     });
   }
   return credits;
