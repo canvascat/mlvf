@@ -6,7 +6,7 @@ import {
 import type { CSSProperties, FC } from "react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { getRemotionEnvironment, useCurrentFrame, useVideoConfig } from "remotion";
-import { isLyricTimeSeek } from "./lyric-clock";
+import { isLyricTimeSeek, lyricSpringStepMs } from "./lyric-clock";
 
 export const Lyrics: FC<{
   lyricLines: LyricLine[];
@@ -77,10 +77,18 @@ export const Lyrics: FC<{
     if (!player) {
       return;
     }
-    const isSeek = isLyricTimeSeek(currentTimeRef.current, currentTimeMs);
+    const previousTimeMs = currentTimeRef.current;
+    const isSeek = isLyricTimeSeek(previousTimeMs, currentTimeMs);
     player.setCurrentTime(currentTimeMs, isSeek);
     currentTimeRef.current = currentTimeMs;
-    player.update(0);
+    // 导出时不要走下面的墙上时钟。那里的间隔会被截图拖得很长，弹簧在出图前已经停住。
+    player.update(
+      lyricSpringStepMs(
+        getRemotionEnvironment().isRendering,
+        previousTimeMs,
+        currentTimeMs,
+      ),
+    );
   }, [currentTimeMs]);
 
   useEffect(() => {
@@ -104,6 +112,9 @@ export const Lyrics: FC<{
       requestAnimationFrame(onFrame);
     };
     player.calcLayout(LayoutReason.ConfigChange);
+    if (getRemotionEnvironment().isRendering) {
+      return;
+    }
     requestAnimationFrame(onFrame);
     return () => {
       canceled = true;
