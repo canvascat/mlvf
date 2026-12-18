@@ -31,9 +31,25 @@ export type ExportBatchOptions = {
 function readBlurb(text: string): { title: string; desc: string } {
   const [head, body] = text.split("\n\n简介\n");
   return {
-    title: (head ?? "").replace(/^标题\n/, "").trim(),
+    title: titleForUpload((head ?? "").replace(/^标题\n/, "").trim()),
     desc: (body ?? "").trim(),
   };
+}
+
+/** B 站稿件标题上限 80 字；艺人过多时收成「首位等」。 */
+export function titleForUpload(title: string, max = 80): string {
+  if ([...title].length <= max) return title;
+  const matched = title.match(/^(.*)《(.+?)》(｜.*)?$/u);
+  if (matched) {
+    const artists = (matched[1] ?? "").split(/[,，]/).map((part) => part.trim()).filter(Boolean);
+    const song = matched[2] ?? "";
+    const suffix = matched[3] ?? "";
+    const head = artists.length <= 1 ? (artists[0] ?? "") : `${artists[0]}等`;
+    const shortened = `${head}《${song}》${suffix}`;
+    if ([...shortened].length <= max) return shortened;
+    title = shortened;
+  }
+  return [...title].slice(0, max).join("");
 }
 
 function createdAt(): string {
@@ -49,6 +65,28 @@ function createdAt(): string {
   }).formatToParts(new Date());
   const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
   return `${pick("year")}-${pick("month")}-${pick("day")}T${pick("hour")}:${pick("minute")}:${pick("second")}+08:00`;
+}
+
+/** B 站标签：最多 12 个，单个不超过 20 字。 */
+export function tagsForTrack(track: {
+  artistName: string;
+  albumName: string;
+  songName: string;
+}): string {
+  const parts: string[] = [];
+  const push = (raw: string) => {
+    const tag = raw.trim().slice(0, 20);
+    if (!tag || parts.includes(tag) || parts.length >= 12) return;
+    parts.push(tag);
+  };
+  for (const artist of track.artistName.split(/[,，、/]/)) {
+    push(artist);
+    if (parts.length >= 8) break;
+  }
+  push(track.albumName);
+  push("歌词视频");
+  push(track.songName);
+  return parts.join(",");
 }
 
 export async function exportAndEnqueue(options: ExportBatchOptions): Promise<void> {
@@ -76,7 +114,7 @@ export async function exportAndEnqueue(options: ExportBatchOptions): Promise<voi
       upload: {
         title: blurb.title,
         desc: blurb.desc,
-        tag: [track.artistName, track.albumName, "歌词视频", track.songName].join(","),
+        tag: tagsForTrack(track),
         cover,
         tid: 130,
         copyright: 1,

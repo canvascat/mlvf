@@ -85,11 +85,14 @@ async function runBatch(
   let stopped = false;
   let uploadError: unknown;
   const uploaded = new Set<string>();
+  /** 本轮已入队/刷新过的 id；导出未结束前不投更早的 pending，避免带着旧标签开传。 */
+  const touched = new Set<string>();
   const refresh = () => {
     const queue = rt.store.load();
     state.now = Date.now();
     state.pendingReady = pendingOf(queue, ids, uploaded)
       .filter((item) => existsSync(item.video))
+      .filter((item) => state.exportDone || touched.has(item.id))
       .map((item) => item.id);
   };
   const kick = () => {
@@ -139,6 +142,7 @@ async function runBatch(
           item.season_id = season.seasonId;
           item.section_id = season.sectionId;
         });
+        touched.add(id);
         if (mode === "and") kick();
       },
       writeCover: (track, video, cover) => writeCover(rt, track, video, cover),

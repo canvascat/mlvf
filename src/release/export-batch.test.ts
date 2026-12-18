@@ -1,7 +1,37 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { exportAndEnqueue, outDirFor, videoPathFor } from "./export-batch";
+import {
+  exportAndEnqueue,
+  outDirFor,
+  tagsForTrack,
+  titleForUpload,
+  videoPathFor,
+} from "./export-batch";
 import { emptyQueue } from "./queue";
+
+test("投稿标题不超过 80 字，长艺人收成首位等", () => {
+  const title = titleForUpload(
+    "周华健, 任贤齐, 李心洁, 窦智孔, 辛晓琪, 万芳, 刘若英, 齐豫, 莫文蔚, 汪佩蓉, 锦绣二重唱, 梁静茹, 光良, 杜德伟, 苏慧伦, 品冠, 五月天《大地之歌》｜周华健 & Friends",
+  );
+  assert.ok([...title].length <= 80);
+  assert.equal(title, "周华健等《大地之歌》｜周华健 & Friends");
+});
+
+test("投稿标签单条不超过 20 字，长艺人名拆开", () => {
+  const tag = tagsForTrack({
+    artistName:
+      "周华健, 任贤齐, 李心洁, 窦智孔, 辛晓琪, 万芳, 刘若英, 齐豫, 莫文蔚, 汪佩蓉, 锦绣二重唱, 梁静茹, 光良, 杜德伟, 苏慧伦, 品冠, 五月天",
+    albumName: "周华健 & Friends",
+    songName: "大地之歌",
+  });
+  const parts = tag.split(",");
+  assert.ok(parts.length <= 12);
+  assert.ok(parts.every((part) => part.length > 0 && part.length <= 20));
+  assert.ok(parts.includes("歌词视频"));
+  assert.ok(parts.includes("大地之歌"));
+  assert.ok(parts.includes("周华健"));
+  assert.ok(!parts.some((part) => part.includes("任贤齐, 李心洁")));
+});
 
 test("已有成片跳过渲染，失败则停住后面的歌", async () => {
   const calls: string[] = [];

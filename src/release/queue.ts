@@ -61,6 +61,10 @@ export function upsertPending(queue: QueueFile, item: QueueItem): QueueFile {
     id: existing.id,
     mode: existing.mode,
     bvid: existing.bvid,
+    upload: {
+      ...item.upload,
+      dynamic: existing.upload.dynamic || item.upload.dynamic,
+    },
   };
   return { ...queue, items };
 }
